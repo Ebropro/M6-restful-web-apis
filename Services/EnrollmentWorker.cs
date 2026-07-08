@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-
+using TmsApi.Services;
 public class EnrollmentWorker
 {
     private readonly IServiceScopeFactory _scopeFactory;
@@ -19,13 +19,6 @@ public class EnrollmentWorker
 
         // Use the service safely
         Console.WriteLine("Processing enrollment batch...");
-
-        //  DEBUG ONLY - to be removed later
-    //   service.EnrollAsync(1,1 ).Wait();
-    //   service.EnrollAsync(1,1).Wait();
-    //   service.GetByIdAsync(1).Wait();       
-
-       
-    }
+          }
 
 }

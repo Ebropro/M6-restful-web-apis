@@ -58,9 +58,8 @@ public class StudentService : IStudentService
     return existing;
 }
 // =========================================================
-    // ✅ Task 1 — Soft-delete
+    // Task 1 — Soft-delete
     // Sets IsDeleted = true.  The HasQueryFilter hides this student
-    // from every normal query going forward — no code changes needed elsewhere.
     // =========================================================
     public async Task<bool> SoftDeleteAsync(int id)
     {
@@ -75,7 +74,7 @@ public class StudentService : IStudentService
     }
 
     // =========================================================
-    // ✅ Task 1 — Admin restore: IgnoreQueryFilters() bypasses HasQueryFilter
+    // Task 1 — Admin restore: IgnoreQueryFilters() bypasses HasQueryFilter
     // so soft-deleted rows are visible again.
     // =========================================================
     public async Task<IReadOnlyList<Student>> GetAllIncludingDeletedAsync()

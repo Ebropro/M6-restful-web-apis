@@ -1,12 +1,12 @@
-using TmsApi.Entities;
-
+namespace TmsApi.Services;
+using Tms.Api.Dtos;
 public interface IEnrollmentService
 {
-    Task<Enrollment> EnrollAsync(int studentId, int courseId);
-    Task<Enrollment?> GetByIdAsync(int id);
-    Task<IReadOnlyList<Enrollment>> GetAllAsync();
-    Task<bool> DeleteAsync(int id);
+    // Exercise 3 nested route: get enrollment by courseId + enrollmentId
+    Task<EnrollmentResponseDto?> GetByIdAsync(int courseId, int id, CancellationToken ct);
+    // Exercise 3: create enrollment under a course
+    Task<EnrollmentResponseDto> CreateAsync(int courseId, EnrollStudentRequest request, CancellationToken ct);
 
-    // ✅ Task 2: Bulk-archive enrollments older than cutoff — single SQL UPDATE
+    // Module 5 bulk archive (kept from previous session)
     Task<int> ArchiveOlderThanAsync(DateTime cutoff, CancellationToken cancellationToken = default);
 }

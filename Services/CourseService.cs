@@ -1,123 +1,49 @@
 using Microsoft.EntityFrameworkCore;
 using TmsApi.Data;
+using Tms.Api.Dtos;
 using TmsApi.Entities;
-public class CourseService : ICourseService
+namespace TmsApi.Services;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+public class CourseService(TmsDbContext context, ILogger<CourseService> logger) : ICourseService
 {
-    private readonly TmsDbContext _dbContext;
+    // Exercise 1-2 read path
+    public Task<CourseResponseDto?> GetByIdAsync(int id, CancellationToken ct) =>
+        context.Courses
+            .AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new CourseResponseDto(
+                c.Id,
+                c.Code,
+                c.Title,
+                c.MaxCapacity,
+                c.Enrollments.Count))
+            .FirstOrDefaultAsync(ct);
 
-    public CourseService(TmsDbContext dbContext)
+     //Exercise 2: Write path       
+
+public async Task<CourseResponseDto> CreateAsync(CreateCourseRequest request, CancellationToken ct)
+{
+    var course = new Course
     {
-        _dbContext = dbContext;
-    }
+        Code = request.Code,
+        Title = request.Title,
+        MaxCapacity = request.MaxCapacity
+    };
 
-    // GET ALL COURSES
-    public async Task<IReadOnlyList<Course>> GetAllAsync()
-    {
-        return await _dbContext.Courses.ToListAsync();
-    }
+    context.Courses.Add(course);
 
-    // GET COURSE BY CODE
-    public async Task<Course?> GetByIdAsync(string code)
-    {
-        return await _dbContext.Courses
-            .FirstOrDefaultAsync(c => c.Code == code);
-    }
+await context.SaveChangesAsync(ct);
 
-    // CREATE COURSE
-    public async Task<Course> CreateAsync(Course course)
-    {
-        _dbContext.Courses.Add(course);
-        await _dbContext.SaveChangesAsync();
-        return course;
-    }
+logger.LogInformation(
+    "Created course {CourseId} ({Code})",
+    course.Id,
+    course.Code);
 
-    // DELETE COURSE
-    public async Task<bool> DeleteAsync(string code)
-    {
-        var course = await _dbContext.Courses
-            .FirstOrDefaultAsync(c => c.Code == code);
-
-        if (course is null)
-            return false;
-
-        _dbContext.Courses.Remove(course);
-        await _dbContext.SaveChangesAsync();
-
-        return true;
-    }
+return (await GetByIdAsync(course.Id, ct))!;
 }
-
-// DTO
-
-// using Microsoft.EntityFrameworkCore;
-// using TmsApi.Data;
-// using TmsApi.Entities;
-// using TmsApi.Dtos;
-
-// public class CourseService : ICourseService
-// {
-//     private readonly TmsDbContext _context;
-
-//     public CourseService(TmsDbContext context)
-//     {
-//         _context = context;
-//     }
-
-//     // GET ALL → DTO ONLY (code, title, capacity)
-//     public async Task<IReadOnlyList<CourseDto>> GetAllAsync()
-//     {
-//         return await _context.Courses
-//             .Select(c => new CourseDto
-//             {
-//                 Code = c.Code,
-//                 Title = c.Title,
-//                 Capacity = c.Capacity
-//             })
-//             .ToListAsync();
-//     }
-
-//     // GET BY ID → DTO
-//     public async Task<CourseDto?> GetByIdAsync(string code)
-//     {
-//         return await _context.Courses
-//             .Where(c => c.Code == code)
-//             .Select(c => new CourseDto
-//             {
-//                 Code = c.Code,
-//                 Title = c.Title,
-//                 Capacity = c.Capacity
-//             })
-//             .FirstOrDefaultAsync();
-//     }
-
-//     // CREATE (still uses entity input)
-//     public async Task<CourseDto> CreateAsync(Course course)
-//     {
-//         _context.Courses.Add(course);
-//         await _context.SaveChangesAsync();
-
-//         return new CourseDto
-//         {
-//             Code = course.Code,
-//             Title = course.Title,
-//             Capacity = course.Capacity
-//         };
-//     }
-
-//     // DELETE (no DTO needed)
-//     public async Task<bool> DeleteAsync(string code)
-//     {
-//         var course = await _context.Courses
-//             .FirstOrDefaultAsync(c => c.Code == code);
-
-//         if (course is null)
-//             return false;
-
-//         _context.Courses.Remove(course);
-//         await _context.SaveChangesAsync();
-
-//         return true;
-//     }
-// }
-
-
+//  Exercise 3: Duplicate check
+public Task<bool> CodeExistsAsync(string code, CancellationToken ct) =>
+context.Courses.AsNoTracking().AnyAsync(c => c.Code == code, ct);
+}

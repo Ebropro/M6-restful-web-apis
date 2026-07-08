@@ -1,11 +1,15 @@
-using Microsoft.EntityFrameworkCore;
-using TmsApi.Data;
-using TmsApi.Entities;
+using Tms.Api.Dtos;
+
+namespace TmsApi.Services;
+
 public interface ICourseService
 {
-    Task<IReadOnlyList<Course>> GetAllAsync();
-    Task<Course?> GetByIdAsync(string code);
-    Task<Course> CreateAsync(Course course);
-    Task<bool> DeleteAsync(string code);
-}
+    // Exercise 1 + 2: get by int id, return DTO
+    Task<CourseResponseDto?> GetByIdAsync(int id, CancellationToken ct);
 
+    // Exercise 2: accept request DTO, return response DTO
+    Task<CourseResponseDto> CreateAsync(CreateCourseRequest request, CancellationToken ct);
+
+    // Exercise 3: pre-check before insert — prevents 500 from unique index violation
+    Task<bool> CodeExistsAsync(string code, CancellationToken ct);
+}
