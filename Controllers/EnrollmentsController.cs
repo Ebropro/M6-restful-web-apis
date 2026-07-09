@@ -1,65 +1,70 @@
-using TmsApi.Entities;
 using Microsoft.AspNetCore.Mvc;
+using Tms.Api.Dtos;
+using TmsApi.Services;
+
+namespace Tms.Api.Controllers;
 
 [ApiController]
-[Route("api/enrollments")]
-public class EnrollmentsController : ControllerBase
+[Route("api/courses/{courseId:int}/enrollments")]
+public class EnrollmentsController(
+    ICourseService courseService,
+    IEnrollmentService enrollmentService) : ControllerBase
 {
-    private readonly IEnrollmentService _enrollmentService;
-
-    public EnrollmentsController(IEnrollmentService enrollmentService)
+    // Exercise 3: GET single enrollment
+    [HttpGet("{id:int}", Name = nameof(GetEnrollment))]
+    public async Task<IActionResult> GetEnrollment(
+        int courseId,
+        int id,
+        CancellationToken ct)
     {
-        _enrollmentService = enrollmentService;
+        var enrollment =
+            await enrollmentService.GetByIdAsync(courseId, id, ct);
+
+        return enrollment is not null
+            ? Ok(enrollment)
+            : NotFound();
     }
 
-    [HttpGet]
-    public async Task<IActionResult> GetAll()
-        => Ok(await _enrollmentService.GetAllAsync());
-
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetById(int id)
-    {
-        var record = await _enrollmentService.GetByIdAsync(id);
-        return record is not null ? Ok(record) : NotFound();
-    }
-
+    // Exercise 3: POST enroll a student
     [HttpPost]
-    public async Task<IActionResult> Create(CreateEnrollmentRequest request)
+    public async Task<IActionResult> EnrollStudent(
+        int courseId,
+        EnrollStudentRequest request,
+        CancellationToken ct)
     {
-        var record = await _enrollmentService.EnrollAsync(
-            request.StudentId, request.CourseCode);
-
-        return CreatedAtAction(nameof(GetById), new { id = record.Id }, record);
-    }
-
-    [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(int id)
-        => await _enrollmentService.DeleteAsync(id) ? NoContent() : NotFound();
-
-    // =========================================================
-    // ✅ Task 2 — Bulk archive endpoint
-    //
-    // POST /api/enrollments/archive?cutoffYear=2023
-    //
-    // Internally calls ExecuteUpdateAsync → single SQL UPDATE:
-    // =========================================================
-    [HttpPost("archive")]
-    public async Task<IActionResult> ArchiveOld(
-        [FromQuery] int cutoffYear,
-        CancellationToken cancellationToken)
-    {
-        // Everything enrolled before Jan 1 of cutoffYear is archived
-        var cutoff = new DateTime(cutoffYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        var affected = await _enrollmentService.ArchiveOlderThanAsync(cutoff, cancellationToken);
-
-        return Ok(new
+        // Step 1: Does the course exist?
+        var course =
+            await courseService.GetByIdAsync(courseId, ct);
+        
+        if (course is null)
         {
-            archivedCount = affected,
-            cutoff = cutoff.ToString("O"),
-            message = $"Issued a single UPDATE — {affected} enrollment(s) marked IsArchived = true."
-        });
+            return NotFound();
+        }
+
+        // Step 2: Is the course full?
+        if (course.EnrollmentCount >= course.MaxCapacity)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Course is full",
+                Detail =
+                    $"Course '{course.Title}' has reached its maximum capacity of {course.MaxCapacity}.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+
+        // Step 3: create the enrollment
+        var enrollment = await enrollmentService.CreateAsync(
+            courseId,
+            request,
+            ct);
+
+
+        return CreatedAtAction(nameof(GetEnrollment), new
+            {
+                courseId,
+                id = enrollment.Id
+            },
+            enrollment);
     }
 }
-
-public record CreateEnrollmentRequest(int StudentId, int CourseCode);

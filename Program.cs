@@ -4,6 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using TmsApi.Data;
 using Scalar.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
+using TmsApi.Services;
+using Tms.Api.Persistence;
+using Tms.Api.Filters;
+
 
 var builder = WebApplication.CreateBuilder(args);
 // Step 3: Register the DbContext in Program.cs
@@ -23,31 +27,34 @@ builder.Host.UseDefaultServiceProvider(options =>
     options.ValidateOnBuild = true;
 });
 
+builder.Services.AddControllers(options =>
+{
+options.Filters.Add<AuditLogFilter>();
+});
+
 // Register controller support (MVC pipeline for API controllers)
  builder.Services.AddControllers();
  builder.Services.AddOpenApi();
 
-// AUTHENTICATION SETUP (WHO ARE YOU?)
-// "Basic" is the default authentication scheme name
-//  attach a custom handler (BasicAuthHandler) that defines how users are authenticated
+// AUTHENTICATION SETUP
+// attach a custom handler (BasicAuthHandler) that defines how users are authenticated
 builder.Services
     .AddAuthentication("Basic")
     .AddScheme<AuthenticationSchemeOptions, BasicAuthHandler>("Basic", _ => { });
 
 
 builder.Services.AddSingleton<EnrollmentWorker>();
-builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 builder.Services.AddScoped<IStudentService, StudentService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
-//builder.Services.AddSingleton<IEnrollmentService, EnrollmentService>();
+builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
+
 
 builder.Services.AddProblemDetails();
 
 
 
 // AUTHORIZATION SETUP (ARE YOU ALLOWED?)
-
-// Enables [Authorize] / RequireAuthorization() checks in the pipeline
+// Enables [Authorize] / RequireAuthorization() checks 
 builder.Services.AddAuthorization();
 
 builder.Services.AddOptions<PaymentOptions>()
@@ -59,11 +66,7 @@ builder.Services.AddOptions<PaymentOptions>()
 var app = builder.Build();
 
 app.UseMiddleware<RequestLoggingMiddleware>();
-
-app.MapOpenApi();
 app.UseExceptionHandler();
-//app.UseExceptionHandler("/error");
-
 app.UseStatusCodePages();
 app.UseHttpsRedirection();
 app.UseRouting();
@@ -105,8 +108,11 @@ app.MapGet("/api/error", () =>
 
 if (app.Environment.IsDevelopment())
 {
+    app.MapOpenApi();
     app.MapScalarApiReference(); // UI
 }
+
+
 
 // EXCERSICE - Step 2: Write an Auto-Seeder
 //SEDDER CODE
@@ -133,9 +139,9 @@ using (var scope = app.Services.CreateScope())
 
         var courses = new List<Course>
         {
-            new() { Code = "CS-101", Title = "Intro to CS", Capacity = 30 },
-            new() { Code = "CS-201", Title = "Data Structures", Capacity = 25 },
-            new() { Code = "MAT-101", Title = "Calculus I", Capacity = 40 }
+            new() { Code = "CS-101", Title = "Intro to CS", MaxCapacity = 30 },
+            new() { Code = "CS-201", Title = "Data Structures", MaxCapacity = 25 },
+            new() { Code = "MAT-101", Title = "Calculus I", MaxCapacity = 40 }
         };
 
         context.Courses.AddRange(courses);
@@ -154,6 +160,12 @@ using (var scope = app.Services.CreateScope())
 
         context.SaveChanges();
     }
+}
+if (app.Environment.IsDevelopment())
+{
+using var scope = app.Services.CreateScope();
+var context = scope.ServiceProvider.GetRequiredService<TmsDbContext>();
+await DataSeeder.SeedAsync(context);
 }
 
 app.Run();
