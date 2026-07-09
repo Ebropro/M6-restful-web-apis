@@ -12,7 +12,7 @@ namespace Tms.Api.Controllers;
 public class CoursesController(ICourseService courseService) : ControllerBase
 {
 
-    //Exercise 1: GET single course 
+    //Session 1 Exercise 1: GET single course 
 
     [HttpGet("{id:int}", Name = nameof(GetCourseById))]
     public async Task<IActionResult> GetCourseById(int id, CancellationToken ct)
@@ -20,6 +20,14 @@ public class CoursesController(ICourseService courseService) : ControllerBase
         var course = await courseService.GetByIdAsync(id, ct);
         return course is not null ? Ok(course) : NotFound();
     }
+    // Session 2 Exercise 4 Part B
+    [HttpGet]
+public async Task<IActionResult> GetCourses(
+[FromQuery] PagedRequest request, CancellationToken ct)
+{
+var result = await courseService.GetCoursesAsync(request, ct);
+return Ok(result);
+}
 
      // ── Exercise 2 + 3: POST create course
 
@@ -28,7 +36,7 @@ public class CoursesController(ICourseService courseService) : ControllerBase
     {
     // Exercise 3: check BEFORE hitting the database
     // Without this, a duplicate code crashes SaveChangesAsync with 500
-    
+
     if (await courseService.CodeExistsAsync(request.Code, ct))
     {
         return Conflict(new ProblemDetails

@@ -5,6 +5,10 @@ using TmsApi.Data;
 using Scalar.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using TmsApi.Services;
+using Tms.Api.Persistence;
+using Tms.Api.Filters;
+
+
 var builder = WebApplication.CreateBuilder(args);
 // Step 3: Register the DbContext in Program.cs
 // Register TmsDbContext scoped for incoming HTTP requests
@@ -21,6 +25,11 @@ builder.Host.UseDefaultServiceProvider(options =>
 {
     options.ValidateScopes = true;
     options.ValidateOnBuild = true;
+});
+
+builder.Services.AddControllers(options =>
+{
+options.Filters.Add<AuditLogFilter>();
 });
 
 // Register controller support (MVC pipeline for API controllers)
@@ -151,6 +160,12 @@ using (var scope = app.Services.CreateScope())
 
         context.SaveChanges();
     }
+}
+if (app.Environment.IsDevelopment())
+{
+using var scope = app.Services.CreateScope();
+var context = scope.ServiceProvider.GetRequiredService<TmsDbContext>();
+await DataSeeder.SeedAsync(context);
 }
 
 app.Run();
