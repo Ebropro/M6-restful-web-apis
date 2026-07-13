@@ -27,6 +27,18 @@ public class EnrollmentService(
                 e.EnrolledAt))
             .FirstOrDefaultAsync(ct);
 
+            // Session 3 Exercise 5: List all enrollments for a course 
+            // Implement GetByCourseAsync 
+            // Same pattern as GetByIdAsync — AsNoTracking, Where, Select, ToListAsync
+        public async Task<IReadOnlyList<EnrollmentResponseDto>> GetByCourseAsync(
+        int courseId, CancellationToken ct) =>
+        await context.Enrollments
+            .AsNoTracking()
+            .Where(e => e.CourseId == courseId)
+            .Select(e => new EnrollmentResponseDto(
+            e.Id, e.CourseId, e.StudentId, e.EnrolledAt))
+            .ToListAsync(ct);
+
     // Exercise 3: Write path 
     // Capacity check lives in the CONTROLLER
     public async Task<EnrollmentResponseDto> CreateAsync(
