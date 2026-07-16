@@ -1,101 +1,197 @@
-using TmsApi.Entities;
-using TmsApi.Data;
 using Microsoft.EntityFrameworkCore;
+using TmsApi.Data;
+using TmsApi.Dtos;
+using TmsApi.Entities;
+using Tms.Api.Dtos;
+using Microsoft.Extensions.Logging;
 
-public class StudentService : IStudentService
+
+public class StudentService(TmsDbContext context, ILogger<StudentService> logger) : IStudentService
 {
-    private readonly TmsDbContext _context;
-
-    public StudentService(TmsDbContext context)
+    // ── Paginated list ────────────────────────────────────────
+    // Mirrors CourseService.GetCoursesAsync exactly:
+    // Filter → Count → Sort → Skip/Take → Project → Execute
+    public async Task<PagedResponse<StudentResponseDto>> GetAllAsync(
+        PagedRequest request, CancellationToken ct)
     {
-        _context = context;
+        // Step 1: no-tracking IQueryable — nothing hits DB yet
+        IQueryable<Student> query = context.Students.AsNoTracking();
+
+        // Step 2: optional search on Name or RegistrationNumber
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            query = query.Where(s =>
+                EF.Functions.ILike(s.Name, $"%{request.Search}%") ||
+                EF.Functions.ILike(s.RegistrationNumber, $"%{request.Search}%"));
+        }
+
+        // Step 3: COUNT before paging — total matching rows, not page size
+        var totalCount = await query.CountAsync(ct);
+
+        // Step 4: sort — whitelist allowed columns, fall back to Name
+        IQueryable<Student> sorted = request.OrderBy switch
+        {
+            "GPA"                => request.Descending ? query.OrderByDescending(s => s.GPA)  : query.OrderBy(s => s.GPA),
+            "Age"                => request.Descending ? query.OrderByDescending(s => s.Age)  : query.OrderBy(s => s.Age),
+            "RegistrationNumber" => request.Descending ? query.OrderByDescending(s => s.RegistrationNumber) : query.OrderBy(s => s.RegistrationNumber),
+            _                    => request.Descending ? query.OrderByDescending(s => s.Name) : query.OrderBy(s => s.Name),
+        };
+
+        // Step 5: Skip/Take + Project + Execute — single SQL SELECT
+        // Enrollments.Count → SQL COUNT(*) subquery, no rows loaded
+        var items = await sorted
+            .Skip((request.Page - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .Select(s => new StudentResponseDto(
+                s.Id,
+                s.RegistrationNumber,
+                s.Name,
+                s.Age,
+                s.GPA,
+                s.IsActive,
+                s.Enrollments.Count))
+            .ToListAsync(ct);
+
+        return new PagedResponse<StudentResponseDto>
+        {
+            Items      = items,
+            TotalCount = totalCount,
+            Page       = request.Page,
+            PageSize   = request.PageSize
+        };
     }
 
-    public async Task<IReadOnlyList<Student>> GetAllAsync()
-        => await _context.Students.ToListAsync();
+    // ── Get single student ────────────────────────────────────
+    // AsNoTracking + Select projection — no entity returned to controller
+    public Task<StudentResponseDto?> GetByIdAsync(int id, CancellationToken ct) =>
+        context.Students
+            .AsNoTracking()
+            .Where(s => s.Id == id)
+            .Select(s => new StudentResponseDto(
+                s.Id,
+                s.RegistrationNumber,
+                s.Name,
+                s.Age,
+                s.GPA,
+                s.IsActive,
+                s.Enrollments.Count))
+            .FirstOrDefaultAsync(ct);
 
-    public async Task<Student?> GetByIdAsync(int id)
-        => await _context.Students.FindAsync(id);
-
-    public async Task<Student> CreateAsync(Student student)
+    // ── Create student ────────────────────────────────────────
+    // Maps request DTO → entity → saves → re-queries through GetByIdAsync
+    public async Task<StudentResponseDto> CreateAsync(
+        CreateStudentRequest request, CancellationToken ct)
     {
-        _context.Students.Add(student);
-        await _context.SaveChangesAsync();
-        return student;
+        var student = new Student
+        {
+            RegistrationNumber = request.RegistrationNumber,
+            Name               = request.Name,
+            Age                = request.Age,
+            GPA                = request.GPA,
+            IsActive           = request.IsActive
+        };
+
+        context.Students.Add(student);
+        await context.SaveChangesAsync(ct);
+
+        logger.LogInformation(
+            "Created student {StudentId} ({RegistrationNumber})",
+            student.Id, student.RegistrationNumber);
+
+        return (await GetByIdAsync(student.Id, ct))!;
     }
 
-    public async Task<bool> DeleteAsync(int id)
+    // ── Update student ────────────────────────────────────────
+    // FindAsync respects HasQueryFilter — can't update soft-deleted students
+    // Version sent back from client for optimistic concurrency
+    public async Task<StudentResponseDto?> UpdateAsync(
+        int id, UpdateStudentRequest request, CancellationToken ct)
     {
-        var student = await _context.Students.FindAsync(id);
+        var existing = await context.Students.FindAsync([id], ct);
+        if (existing is null) return null;
+
+        existing.Name      = request.Name;
+        existing.Age       = request.Age;
+        existing.GPA       = request.GPA;
+        existing.IsActive  = request.IsActive;
+
+        // Set original Version so EF can detect concurrent modifications
+        context.Entry(existing)
+            .Property(s => s.Version)
+            .OriginalValue = request.Version;
+
+        await context.SaveChangesAsync(ct);
+
+        logger.LogInformation("Updated student {StudentId}", id);
+
+        return (await GetByIdAsync(id, ct))!;
+    }
+
+    // ── Hard delete ───────────────────────────────────────────
+    public async Task<bool> DeleteAsync(int id, CancellationToken ct)
+    {
+        var student = await context.Students.FindAsync([id], ct);
         if (student is null) return false;
 
-        _context.Students.Remove(student);
-        await _context.SaveChangesAsync();
+        context.Students.Remove(student);
+        await context.SaveChangesAsync(ct);
         return true;
     }
-        
-   public async Task<Student?> UpdateAsync(Student student)
-{
-    var existing = await _context.Students.FindAsync(student.Id);
 
-    if (existing == null)
-        return null;
-
-    existing.Name = student.Name;
-    existing.Age = student.Age;
-    existing.GPA = student.GPA;
-    existing.IsActive = student.IsActive;
-    existing.RegistrationNumber = student.RegistrationNumber;
-
-     _context.Entry(existing)
-        .Property(s => s.Version)
-        .OriginalValue = student.Version;
-
-     //existing.Version++;
-
-    await _context.SaveChangesAsync();
-
-    return existing;
-}
-// =========================================================
-    // Task 1 — Soft-delete
-    // Sets IsDeleted = true.  The HasQueryFilter hides this student
-    // =========================================================
-    public async Task<bool> SoftDeleteAsync(int id)
+    // ── Soft delete ───────────────────────────────────────────
+    // Sets IsDeleted = true — HasQueryFilter hides student from all normal queries
+    public async Task<bool> SoftDeleteAsync(int id, CancellationToken ct)
     {
-        // FindAsync / Students.FirstOrDefault respect the query filter,
-        // so a soft-deleted student would not be found a second time.
-        var student = await _context.Students.FindAsync(id);
+        var student = await context.Students.FindAsync([id], ct);
         if (student is null) return false;
 
         student.IsDeleted = true;
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync(ct);
+
+        logger.LogInformation("Soft-deleted student {StudentId}", id);
         return true;
     }
 
-    // =========================================================
-    // Task 1 — Admin restore: IgnoreQueryFilters() bypasses HasQueryFilter
-    // so soft-deleted rows are visible again.
-    // =========================================================
-    public async Task<IReadOnlyList<Student>> GetAllIncludingDeletedAsync()
-        => await _context.Students
-            .IgnoreQueryFilters()   // <-- bypasses !IsDeleted filter
-            .ToListAsync();
-
-    public async Task<bool> RestoreAsync(int id)
-    {
-        // Must use IgnoreQueryFilters() — otherwise EF can't find the soft-deleted row
-        var student = await _context.Students
+    // ── Admin: all students including soft-deleted ────────────
+    // IgnoreQueryFilters() bypasses HasQueryFilter(!IsDeleted)
+    public async Task<IReadOnlyList<StudentResponseDto>> GetAllIncludingDeletedAsync(
+        CancellationToken ct) =>
+        await context.Students
+            .AsNoTracking()
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.Id == id);
+            .Select(s => new StudentResponseDto(
+                s.Id,
+                s.RegistrationNumber,
+                s.Name,
+                s.Age,
+                s.GPA,
+                s.IsActive,
+                s.Enrollments.Count))
+            .ToListAsync(ct);
+
+    // ── Admin: restore soft-deleted student ───────────────────
+    // Must use IgnoreQueryFilters() to find the row first
+    public async Task<bool> RestoreAsync(int id, CancellationToken ct)
+    {
+        var student = await context.Students
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.Id == id, ct);
 
         if (student is null) return false;
 
         student.IsDeleted = false;
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync(ct);
+
+        logger.LogInformation("Restored student {StudentId}", id);
         return true;
     }
 
+    // ── Duplicate registration number check ───────────────────
+    // AnyAsync → SELECT EXISTS (SELECT 1 LIMIT 1) — stops at first match
+    // Called before CreateAsync so we return 409 instead of crashing
+    public Task<bool> RegistrationNumberExistsAsync(
+        string registrationNumber, CancellationToken ct) =>
+        context.Students
+            .AsNoTracking()
+            .AnyAsync(s => s.RegistrationNumber == registrationNumber, ct);
 }
-
-

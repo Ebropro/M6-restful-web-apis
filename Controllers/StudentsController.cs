@@ -1,82 +1,165 @@
-using TmsApi.Entities;
-using TmsApi.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TmsApi.Dtos;
+using Tms.Api.Dtos;
 
+
+namespace TmsApi.Controllers;
+
+// [Tags] at class level — groups all student actions under "Students" in Scalar
+// Mirrors CoursesController pattern exactly
 [ApiController]
 [Route("api/students")]
-public class StudentsController : ControllerBase
+[Tags("Students")]
+[Produces("application/json")]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+public class StudentsController(
+    IStudentService studentService,
+    LinkGenerator linkGenerator) : ControllerBase
 {
-    private readonly IStudentService _service;
-
-    public StudentsController(IStudentService service)
-    {
-        _service = service;
-    }
-
-    // ── Normal list: soft-deleted students are INVISIBLE (HasQueryFilter applied)
+    // ── GET paginated list ────────────────────────────────────
+    // Mirrors CoursesController.GetCourses exactly
+    // [FromQuery] binds ?page=1&pageSize=10&search=alice from URL
     [HttpGet]
-    public async Task<IActionResult> GetAll()
-        => Ok(await _service.GetAllAsync());
-
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetById(int id)
+    [ProducesResponseType(typeof(PagedResponse<StudentResponseDto>), StatusCodes.Status200OK)]
+    [EndpointSummary("List students with pagination")]
+    [EndpointDescription("Returns a paginated, optionally filtered list of TMS students. PageSize is capped at 50.")]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] PagedRequest request, CancellationToken ct)
     {
-        var student = await _service.GetByIdAsync(id);
-        return student is null ? NotFound() : Ok(student);
+        var result = await studentService.GetAllAsync(request, ct);
+        return Ok(result);
     }
 
+    // ── GET single student with HATEOAS links ─────────────────
+    // {id:int} route constraint — /api/students/abc → 404 at routing layer
+    // Name = nameof(...) — used by CreatedAtAction and LinkGenerator
+    [HttpGet("{id:int}", Name = nameof(GetStudentById))]
+    [ProducesResponseType(typeof(StudentDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [EndpointSummary("Get a student by ID")]
+    [EndpointDescription("Returns student details with HATEOAS links. Returns 404 if not found.")]
+    public async Task<IActionResult> GetStudentById(int id, CancellationToken ct)
+    {
+        var student = await studentService.GetByIdAsync(id, ct);
+        if (student is null) return NotFound();
+
+        // Build hrefs using LinkGenerator — never string interpolation
+        var selfHref = linkGenerator.GetPathByName(
+            HttpContext, nameof(GetStudentById), new { id })!;
+
+        var links = new List<LinkDto>
+        {
+            new(selfHref, "self",   "GET"),
+            new(selfHref, "update", "PUT"),
+            new(selfHref, "delete", "DELETE"),
+            new(selfHref, "soft-delete", "DELETE"),
+        };
+
+        var detail = new StudentDetailDto
+        {
+            Id                 = student.Id,
+            RegistrationNumber = student.RegistrationNumber,
+            Name               = student.Name,
+            Age                = student.Age,
+            GPA                = student.GPA,
+            IsActive           = student.IsActive,
+            EnrollmentCount    = student.EnrollmentCount,
+            Links              = links.AsReadOnly()
+        };
+
+        return Ok(detail);
+    }
+
+    // ── POST create student ───────────────────────────────────
+    // Binds to CreateStudentRequest — Data Annotations fire automatically
+    // 409 check before insert — prevents 500 on unique constraint
     [HttpPost]
-    public async Task<IActionResult> Create(Student student)
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [EndpointSummary("Create a new student")]
+    [EndpointDescription("Creates a student with a unique registration number. Returns 409 if the registration number already exists.")]
+    public async Task<IActionResult> Create(
+        CreateStudentRequest request, CancellationToken ct)
     {
-        var created = await _service.CreateAsync(student);
-        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+        // Check before hitting the database — same pattern as Course duplicate check
+        if (await studentService.RegistrationNumberExistsAsync(request.RegistrationNumber, ct))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title  = "Registration number already exists",
+                Detail = $"A student with registration number '{request.RegistrationNumber}' is already registered.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+
+        var created = await studentService.CreateAsync(request, ct);
+        return CreatedAtAction(nameof(GetStudentById), new { id = created.Id }, created);
     }
 
-    [HttpPut("{id}")]
-    public async Task<IActionResult> Update(int id, Student student)
+    // ── PUT update student ────────────────────────────────────
+    // Binds to UpdateStudentRequest — includes Version for concurrency
+    // 409 on concurrency conflict (two users editing same student)
+    [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [EndpointSummary("Update a student")]
+    [EndpointDescription("Updates student details. Returns 409 if the record was modified by another user since it was last read.")]
+    public async Task<IActionResult> Update(
+        int id, UpdateStudentRequest request, CancellationToken ct)
     {
-        if (id != student.Id)
-            return BadRequest("ID mismatch");
-
         try
         {
-            var updated = await _service.UpdateAsync(student);
+            var updated = await studentService.UpdateAsync(id, request, ct);
             return updated is null ? NotFound() : Ok(updated);
         }
         catch (DbUpdateConcurrencyException)
         {
-            return Conflict(new
+            return Conflict(new ProblemDetails
             {
-                message = "The record was updated by another user. Please reload and try again."
+                Title  = "Concurrency conflict",
+                Detail = "The student record was updated by another user. Please reload and try again.",
+                Status = StatusCodes.Status409Conflict
             });
         }
     }
 
-    // Hard-delete (permanent row removal)
-    [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(int id)
-        => await _service.DeleteAsync(id) ? NoContent() : NotFound();
+    // ── DELETE hard delete ────────────────────────────────────
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [EndpointSummary("Hard delete a student")]
+    [EndpointDescription("Permanently removes the student row. Use soft-delete to hide without removing.")]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+        => await studentService.DeleteAsync(id, ct) ? NoContent() : NotFound();
 
-    // Task 1 — Soft-delete endpoint
-    // Marks the student as IsDeleted = true.
-    
-  
-    [HttpDelete("{id}/soft")]
-    public async Task<IActionResult> SoftDelete(int id)
-        => await _service.SoftDeleteAsync(id) ? NoContent() : NotFound();
+    // ── DELETE soft delete ────────────────────────────────────
+    // Sets IsDeleted = true — student hidden from all normal queries
+    [HttpDelete("{id:int}/soft")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [EndpointSummary("Soft delete a student")]
+    [EndpointDescription("Sets IsDeleted = true. Student disappears from normal queries but can be restored by an admin.")]
+    public async Task<IActionResult> SoftDelete(int id, CancellationToken ct)
+        => await studentService.SoftDeleteAsync(id, ct) ? NoContent() : NotFound();
 
-    // Task 1 — Admin: list ALL students including soft-deleted
-    
+    // ── Admin: GET all including soft-deleted ─────────────────
     [HttpGet("admin/all")]
-    public async Task<IActionResult> GetAllIncludingDeleted()
-        => Ok(await _service.GetAllIncludingDeletedAsync());
+    [ProducesResponseType(typeof(IReadOnlyList<StudentResponseDto>), StatusCodes.Status200OK)]
+    [EndpointSummary("Admin: list all students including soft-deleted")]
+    [EndpointDescription("Bypasses HasQueryFilter via IgnoreQueryFilters(). Returns all students including IsDeleted = true rows.")]
+    public async Task<IActionResult> GetAllIncludingDeleted(CancellationToken ct)
+        => Ok(await studentService.GetAllIncludingDeletedAsync(ct));
 
-    
-    // Task 1 — Admin: restore a soft-deleted student
-    // Uses IgnoreQueryFilters() to find the row, then clears IsDeleted.
-  
-    [HttpPost("{id}/restore")]
-    public async Task<IActionResult> Restore(int id)
-        => await _service.RestoreAsync(id) ? Ok() : NotFound();
+    // ── Admin: POST restore soft-deleted student ──────────────
+    [HttpPost("{id:int}/restore")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [EndpointSummary("Admin: restore a soft-deleted student")]
+    [EndpointDescription("Clears IsDeleted flag. Student reappears in normal queries.")]
+    public async Task<IActionResult> Restore(int id, CancellationToken ct)
+        => await studentService.RestoreAsync(id, ct) ? Ok() : NotFound();
 }

@@ -47,6 +47,8 @@ builder.Services.AddSingleton<EnrollmentWorker>();
 builder.Services.AddScoped<IStudentService, StudentService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
+builder.Services.AddScoped<ICertificateService, CertificateService>();
+builder.Services.AddScoped<IAssessmentService, AssessmentService>();
 
 
 builder.Services.AddProblemDetails();
@@ -118,49 +120,50 @@ if (app.Environment.IsDevelopment())
 //SEDDER CODE
 
 // Seed test data at startup
-using (var scope = app.Services.CreateScope())
-{
-    var context = scope.ServiceProvider.GetRequiredService<TmsDbContext>();
+// using (var scope = app.Services.CreateScope())
+//  {
+//      var context = scope.ServiceProvider.GetRequiredService<TmsDbContext>();
 
-    context.Database.Migrate(); // // Applies any pending migrations; keeps migration history intact
+//      context.Database.Migrate(); // // Applies any pending migrations; keeps migration history intact
     
-    if (!context.Students.Any())
-    {
-        var students = new List<Student>
-        {
-            new() { RegistrationNumber = "TMS-2026-0001", Name = "Alice Smith", Age= 22, GPA = 3.8m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0002", Name = "Bob Jones", Age= 23, GPA = 2.9m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0003", Name = "Charlie Brown", Age= 25, GPA = 3.4m, IsActive = false },
-            new() { RegistrationNumber = "TMS-2026-0004", Name = "Diana Prince", Age= 27, GPA = 3.9m, IsActive = true },
-            new() { RegistrationNumber = "TMS-2026-0005", Name = "Evan Wright", Age= 24, GPA = 2.5m, IsActive = true }
-        };
+//      if (!context.Students.Any())
+//      {
+//         var students = new List<Student>
+//         {
+//             new() { RegistrationNumber = "TMS-2026-0001", Name = "Alice Smith", Age= 22, GPA = 3.8m, IsActive = true },
+//             new() { RegistrationNumber = "TMS-2026-0002", Name = "Bob Jones", Age= 23, GPA = 2.9m, IsActive = true },
+//             new() { RegistrationNumber = "TMS-2026-0003", Name = "Charlie Brown", Age= 25, GPA = 3.4m, IsActive = false },
+//             new() { RegistrationNumber = "TMS-2026-0004", Name = "Diana Prince", Age= 27, GPA = 3.9m, IsActive = true },
+//             new() { RegistrationNumber = "TMS-2026-0005", Name = "Evan Wright", Age= 24, GPA = 2.5m, IsActive = true }
+//         };
 
-        context.Students.AddRange(students);
+//         context.Students.AddRange(students);
 
-        var courses = new List<Course>
-        {
-            new() { Code = "CS-101", Title = "Intro to CS", MaxCapacity = 30 },
-            new() { Code = "CS-201", Title = "Data Structures", MaxCapacity = 25 },
-            new() { Code = "MAT-101", Title = "Calculus I", MaxCapacity = 40 }
-        };
+//         var courses = new List<Course>
+//         {
+//             new() { Code = "CS-101", Title = "Intro to CS", MaxCapacity = 30 },
+//             new() { Code = "CS-201", Title = "Data Structures", MaxCapacity = 25 },
+//             new() { Code = "MAT-101", Title = "Calculus I", MaxCapacity = 40 }
+//         };
 
-        context.Courses.AddRange(courses);
+//         context.Courses.AddRange(courses);
 
-        context.SaveChanges();
+//         context.SaveChanges();
 
-        var enrollments = new List<Enrollment>
-        {
-            new() { StudentId = students[0].Id, CourseId = courses[0].Id, Grade = 4.0m },
-            new() { StudentId = students[0].Id, CourseId = courses[1].Id, Grade = 3.6m },
-            new() { StudentId = students[1].Id, CourseId = courses[0].Id, Grade = 2.8m },
-            new() { StudentId = students[3].Id, CourseId = courses[1].Id, Grade = 3.9m }
-        };
+//         var enrollments = new List<Enrollment>
+//         {
+//             new() { StudentId = students[0].Id, CourseId = courses[0].Id, Grade = 4.0m },
+//             new() { StudentId = students[0].Id, CourseId = courses[1].Id, Grade = 3.6m },
+//             new() { StudentId = students[1].Id, CourseId = courses[0].Id, Grade = 2.8m },
+//             new() { StudentId = students[3].Id, CourseId = courses[1].Id, Grade = 3.9m }
+//         };
 
-        context.Enrollments.AddRange(enrollments);
+//         context.Enrollments.AddRange(enrollments);
 
-        context.SaveChanges();
-    }
-}
+//         context.SaveChanges();
+//     }
+// }
+
 if (app.Environment.IsDevelopment())
 {
 using var scope = app.Services.CreateScope();
